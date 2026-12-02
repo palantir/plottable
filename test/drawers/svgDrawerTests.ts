@@ -35,6 +35,18 @@ describe("SVGDrawers", () => {
       assert.isFalse(document.body.contains(drawer.getRoot().node()), "renderArea was removed from the DOM");
     });
 
+    it("passes each datum's dataset index to projectors when skipping null data", () => {
+      const drawStep: Plottable.Drawers.AppliedDrawStep = {
+        attrToAppliedProjector: { property: (datum: any, index: number) => `${datum}${index}` },
+        animator: new Plottable.Animators.Null(),
+      };
+      drawer.attachTo(svg);
+      drawer.draw(["A", null, "C"], [drawStep]);
+
+      const properties = svg.selectAll<Element, any>(ELEMENT_NAME).nodes().map((node) => node.getAttribute("property"));
+      assert.deepEqual(properties, ["A0", "C2"]);
+    });
+
     describe("drawing and retrieving elements", () => {
       const data = ["A", "B", "C"];
       const propertyName = "property";
