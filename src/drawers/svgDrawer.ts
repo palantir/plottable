@@ -7,7 +7,7 @@ import * as d3 from "d3";
 
 import * as Utils from "../utils";
 
-import { SimpleSelection } from "../core/interfaces";
+import { AttributeToAppliedProjector, SimpleSelection } from "../core/interfaces";
 import { IDrawer } from "./drawer";
 import { AppliedDrawStep } from "./drawStep";
 
@@ -31,6 +31,11 @@ export class SVGDrawer implements IDrawer {
    * All of the DOM elements from the last draw.
    */
   private _selection: d3.Selection<Element, any, any, any>;
+
+  /**
+   * The source data index of each element in _selection, by position
+   */
+  private _sourceDataIndices: number[];
 
   /**
    * Cache of the _selection.nodes().
@@ -109,10 +114,9 @@ export class SVGDrawer implements IDrawer {
     const mappedData = data.map((d, i) => d != null ? { d, i } : null);
 
     // Whereas canvas renders can cope with null data values, svg renderer
-    // attribute accessors assume non-null data values, so we must filter them
-    // out. Unfortunately, this means the index passed to each accessor will
-    // not necessarily match the index of the datum in the dataset.
+    // attribute accessors assume non-null data values, so we must filter them out
     const filteredData = mappedData.filter((d) => d != null);
+    this._sourceDataIndices = filteredData.map(({ i }) => i);
     const dataElementsUpdate = this._root.selectAll<Element, any>(this.selector()).data(filteredData);
 
     this._selection = dataElementsUpdate
@@ -147,13 +151,21 @@ export class SVGDrawer implements IDrawer {
    * @param{AppliedDrawStep} step The step, how data should be drawn.
    */
   private _drawStep(step: AppliedDrawStep) {
+    // d3 passes each element's position in _selection, which skips null data, so map it back to the source data index
+    const sourceDataIndices = this._sourceDataIndices;
+    const attrToSourceIndexProjector: AttributeToAppliedProjector = {};
+    Object.keys(step.attrToAppliedProjector).forEach((attr) => {
+      const projector = step.attrToAppliedProjector[attr];
+      attrToSourceIndexProjector[attr] = (datum: any, position: number) => projector(datum, sourceDataIndices[position]);
+    });
+
     const colorAttributes = ["fill", "stroke"];
     colorAttributes.forEach((colorAttribute) => {
-      if (step.attrToAppliedProjector[colorAttribute] != null) {
-        this._selection.attr(colorAttribute, step.attrToAppliedProjector[colorAttribute]);
+      if (attrToSourceIndexProjector[colorAttribute] != null) {
+        this._selection.attr(colorAttribute, attrToSourceIndexProjector[colorAttribute]);
       }
     });
-    step.animator.animate(this._selection, step.attrToAppliedProjector);
+    step.animator.animate(this._selection, attrToSourceIndexProjector);
     if (this._className != null) {
       this._selection.classed(this._className, true);
     }

@@ -40,38 +40,72 @@ class IndexMap<T> {
 }
 
 /**
- * A lodash-style `MapCache` that utilizes a [number, number] key to create a
- * fast-lookup 2D index. This is much faster than stringifying the key.
+ * An `IndexMap` that records the datum each value was computed for in place of
+ * an existence flag, so a lookup only matches that datum
+ */
+class DatumIndexMap {
+    private values: IIndexMapRecord = Object.create(null);
+    private datums: IIndexMapRecord = Object.create(null);
+
+    public delete(key: number): boolean {
+        delete this.values[key];
+        delete this.datums[key];
+        return true;
+    }
+
+    public get(key: number): any {
+        return this.values[key];
+    }
+
+    public has(key: number, datum: any): boolean {
+        return this.datums[key] === datum && (datum !== undefined || key in this.datums);
+    }
+
+    public set(key: number, datum: any, value: any) {
+        this.values[key] = value;
+        this.datums[key] = datum;
+        return this;
+    }
+}
+
+/**
+ * A lodash-style `MapCache` keyed by [updateId, index, datum], stored as a
+ * fast-lookup 2D index on the first two. This is much faster than stringifying
+ * the key.
+ *
+ * Entries only match the datum they were computed for, because plots that
+ * filter data before drawing call projectors with each datum's position in the
+ * filtered data rather than its dataset index.
  */
 class DatasetIndexCache implements MapCache {
-    public static resolver = (d: any, i: number, dataset: Dataset) => [dataset.updateId(), i];
+    public static resolver = (d: any, i: number, dataset: Dataset) => [dataset.updateId(), i, d];
 
-    private map: IndexMap<IndexMap<any>> = new IndexMap<IndexMap<any>>();
+    private map: IndexMap<DatumIndexMap> = new IndexMap<DatumIndexMap>();
 
     public get(key: any): any {
         return this.map.get(key[0]).get(key[1]);
     }
 
     public has(key: any): boolean {
-        return this.map.has(key[0]) && this.map.get(key[0]).has(key[1]);
+        return this.map.has(key[0]) && this.map.get(key[0]).has(key[1], key[2]);
     }
 
     public set(key: any, value: any) {
-        this.map.has(key[0]) || this.map.set(key[0], new IndexMap<any>());
-        this.map.get(key[0]).set(key[1], value);
+        this.map.has(key[0]) || this.map.set(key[0], new DatumIndexMap());
+        this.map.get(key[0]).set(key[1], key[2], value);
         return this;
     }
 
     public delete(key: any): boolean {
-        // NOTE: this can potentially leave dangling `IndexMap`s if we delete
-        // all the keys from the index instead of using `clear`. The overhead is
-        // minimal, so this is fine.
+        // NOTE: this can potentially leave dangling `DatumIndexMap`s if we
+        // delete all the keys from the index instead of using `clear`. The
+        // overhead is minimal, so this is fine.
         this.map.has(key[0]) && this.map.get(key[0]).delete(key[1]);
         return true;
     }
 
     public clear(): void {
-        this.map = new IndexMap<IndexMap<any>>();
+        this.map = new IndexMap<DatumIndexMap>();
     }
 }
 
