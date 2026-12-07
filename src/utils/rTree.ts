@@ -36,8 +36,8 @@ export enum QueryPredicateResult {
 }
 
 /**
- * Returns the absolute distance to the nearest point on the edge of bounds or 0
- * if the point is in bounds.
+ * Returns a distance from `p` to `bounds`, such as the absolute or squared
+ * distance to the nearest edge.
  */
 export type IDistanceFunction = (bounds: RTreeBounds, p: Point) => number;
 
@@ -167,12 +167,7 @@ export class RTree<T> {
      * the last inserted value.
      */
     public locateNearest(xy: Point) {
-        const predicate = createMinimizingNodePredicate(
-            xy,
-            RTreeBounds.distanceSquaredToNearEdge,
-            RTreeBounds.distanceSquaredToFarEdge,
-        );
-        const nodes = this.queryNodes(predicate);
+        const nodes = this.queryNearestNodes(xy, RTreeBounds.distanceSquaredToNearEdge);
         nodes.sort((a, b) => a.insertionIndex - b.insertionIndex);
         return nodes.map((node) => node.value);
     }
@@ -188,12 +183,7 @@ export class RTree<T> {
      * order, ending with the nearest, last inserted value.
      */
     public locateNearestX(xy: Point) {
-        const predicate = createMinimizingNodePredicate(
-            xy,
-            RTreeBounds.absoluteDistanceToNearEdgeX,
-            RTreeBounds.absoluteDistanceToFarEdgeX,
-        );
-        const nodes = this.queryNodes(predicate);
+        const nodes = this.queryNearestNodes(xy, RTreeBounds.absoluteDistanceToNearEdgeX);
         nodes.sort(createNodeSort(xy, RTreeBounds.absoluteDistanceToNearEdgeY));
         return nodes.map((node) => node.value);
     }
@@ -209,12 +199,7 @@ export class RTree<T> {
      * order, ending with the nearest, last inserted value.
      */
     public locateNearestY(xy: Point) {
-        const predicate = createMinimizingNodePredicate(
-            xy,
-            RTreeBounds.absoluteDistanceToNearEdgeY,
-            RTreeBounds.absoluteDistanceToFarEdgeY,
-        );
-        const nodes = this.queryNodes(predicate);
+        const nodes = this.queryNearestNodes(xy, RTreeBounds.absoluteDistanceToNearEdgeY);
         nodes.sort(createNodeSort(xy, RTreeBounds.absoluteDistanceToNearEdgeX));
         return nodes.map((node) => node.value);
     }
@@ -275,6 +260,38 @@ export class RTree<T> {
                     } else {
                         candidates.push(entry);
                     }
+                }
+            }
+        }
+        return results;
+    }
+
+    /**
+     * Returns the equally nearest value nodes to the query point. Skips
+     * branches farther than the nearest value found so far.
+     *
+     * @param nearFn - an `IDistanceFunction` that never returns more for bounds
+     * than for bounds inside them, even after floating-point rounding
+     */
+    private queryNearestNodes(xy: Point, nearFn: IDistanceFunction) {
+        let nearestDistance = Infinity;
+        let results: RTreeNode<T>[] = [];
+        const candidates = [this.root];
+        while (candidates.length > 0) {
+            const candidate = candidates.pop();
+            for (let i = 0; i < candidate.entries.length; i++) {
+                const entry = candidate.entries[i];
+                const distance = nearFn(entry.bounds, xy);
+                if (distance > nearestDistance) {
+                    continue;
+                }
+                if (!candidate.leaf) {
+                    candidates.push(entry);
+                } else if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    results = [entry];
+                } else if (distance === nearestDistance) {
+                    results.push(entry);
                 }
             }
         }
@@ -345,8 +362,8 @@ export class RTreeNode<T> {
     }
 
     /**
-     * Chooses an node from then entries that minimizes the area difference that
-     * adding the bounds the each entry would cause.
+     * Chooses a node from the entries that minimizes the area difference that
+     * adding the bounds to each entry would cause.
      */
     public subtree(bounds: RTreeBounds) {
         const minDiff = Infinity;
@@ -513,9 +530,7 @@ export class RTreeBounds {
      * If `p.x` is inside the bounds returns `0`.
      */
     public static absoluteDistanceToNearEdgeX(bounds: RTreeBounds, p: Point) {
-        const half = bounds.width / 2;
-        const mid = bounds.xl + half;
-        return Math.max(Math.abs(p.x - mid) - half, 0);
+        return Math.max(bounds.xl - p.x, p.x - bounds.xh, 0);
     }
 
     /**
@@ -525,9 +540,7 @@ export class RTreeBounds {
      * If `p.y` is inside the bounds returns `0`.
      */
     public static absoluteDistanceToNearEdgeY(bounds: RTreeBounds, p: Point) {
-        const half = bounds.height / 2;
-        const mid = bounds.yl + half;
-        return Math.max(Math.abs(p.y - mid) - half, 0);
+        return Math.max(bounds.yl - p.y, p.y - bounds.yh, 0);
     }
 
     /**

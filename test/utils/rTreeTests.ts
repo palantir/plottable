@@ -1,4 +1,5 @@
 import { assert } from "chai";
+import * as sinon from "sinon";
 import * as Plottable from "../../src";
 import {
   IRTreeSplitStrategy,
@@ -109,6 +110,46 @@ describe("RTree", () => {
     const rtree = new RTree.RTree(3);
     rtree.insert(RTree.RTreeBounds.pointPair(P([90, 90]), P([110, 110])), "MATCH");
     assert.deepEqual(["MATCH"], rtree.intersect(bounds));
+  });
+
+  it("locates the same nearest values as checking every entry", () => {
+    const rtree = new RTree.RTree<Plottable.Utils.RTree.RTreeBounds>();
+    const allBounds: Plottable.Utils.RTree.RTreeBounds[] = [];
+    // Use fractional positions, since whole numbers keep every distance exact and hide rounding errors
+    for (let x = 0; x < 40; x++) {
+      for (let y = 0; y < 25; y++) {
+        const bounds = RTree.RTreeBounds.xywh(x * 10.3, y * 10.3, 7.1, 7.1);
+        rtree.insert(bounds, bounds);
+        allBounds.push(bounds);
+      }
+    }
+
+    const locateByCheckingEvery = (xy: Plottable.Point, nearFn: Plottable.Utils.RTree.IDistanceFunction) => {
+      const nearestDistance = Math.min(...allBounds.map((bounds) => nearFn(bounds, xy)));
+      return allBounds.filter((bounds) => nearFn(bounds, xy) === nearestDistance);
+    };
+
+    for (let i = 0; i < 100; i++) {
+      const xy = P([i * 4.1, i * 2.7]);
+      assert.sameMembers(rtree.locateNearest(xy), locateByCheckingEvery(xy, RTree.RTreeBounds.distanceSquaredToNearEdge));
+      assert.sameMembers(rtree.locateNearestX(xy), locateByCheckingEvery(xy, RTree.RTreeBounds.absoluteDistanceToNearEdgeX));
+      assert.sameMembers(rtree.locateNearestY(xy), locateByCheckingEvery(xy, RTree.RTreeBounds.absoluteDistanceToNearEdgeY));
+    }
+  });
+
+  it("locates the nearest value without checking every entry", () => {
+    const rtree = new RTree.RTree<number>();
+    for (let x = 0; x < 10000; x++) {
+      rtree.insert(RTree.RTreeBounds.xywh(x, 0, 0, 0), x);
+    }
+
+    const distanceSpy = sinon.spy(RTree.RTreeBounds, "distanceSquaredToNearEdge");
+    const nearest = rtree.locateNearest(P([5000, 0]));
+    distanceSpy.restore();
+
+    assert.deepEqual(nearest, [5000]);
+    assert.isAbove(distanceSpy.callCount, 0);
+    assert.isBelow(distanceSpy.callCount, 1000);
   });
 });
 

@@ -96,10 +96,10 @@ export interface IEntityStore<T extends IPositionedEntity> {
 
 /**
  * Implementation of {IEntityStore} that uses an array for easy iteration as
- * well as a quad tree for fast nearest-point queries.
+ * well as an R-tree for fast nearest-point queries.
  *
  * Note that if the position of your entities changes, you MUST rebuild the
- * entity store for the `entityNearest` method to work since the quadtree does
+ * entity store for the `entityNearest` method to work since the R-tree does
  * not know that its nodes have moved.
  */
 export class EntityStore<T extends IPositionedEntity> implements IEntityStore<T> {
